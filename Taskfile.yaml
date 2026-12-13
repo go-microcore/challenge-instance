@@ -1,0 +1,89 @@
+version: '3'
+
+vars:
+  CLI_PACKAGE: go.microcore.dev/challenge-instance/cmd/cli
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo none
+  DATE:
+    sh: date -u +%Y-%m-%dT%H:%M:%SZ
+
+  SEED_ENV: .env.seed
+  SEED_CMD: ./cmd seed
+
+  SERVER_ENV: .env.server
+  SERVER_CMD: ./cmd server
+
+tasks:
+  default:
+    desc: Run server
+    cmds:
+      - task: server
+
+  build:
+    desc: Build binary with version metadata
+    summary: |
+      Builds the binary for a specific OS and Arch.
+      Injects version, commit hash, and build date into the binary.
+    cmds:
+      - |
+        CGO_ENABLED=0 \
+        GOOS={{.BUILD_OS | default OS}} \
+        GOARCH={{.BUILD_ARCH | default ARCH}} \
+        go build -trimpath \
+        -ldflags "-s -w \
+          -X '{{.CLI_PACKAGE}}.Version={{.VERSION}}' \
+          -X '{{.CLI_PACKAGE}}.Commit={{.COMMIT}}' \
+          -X '{{.CLI_PACKAGE}}.BuildDate={{.DATE}}'" \
+        -o ./bin/challenge-instance_{{.BUILD_OS | default OS}}_{{.BUILD_ARCH | default ARCH}} \
+        ./cmd
+
+  clean:
+    desc: Delete bin/
+    cmds:
+      - rm -rf bin/
+
+  seed:
+    desc: Run seed
+    dotenv: ['{{.SEED_ENV}}']
+    cmds:
+      - go run {{.SEED_CMD}}
+
+  server:
+    desc: Run server
+    dotenv: ['{{.SERVER_ENV}}']
+    cmds:
+      - go run {{.SERVER_CMD}}
+
+  env:
+    desc: Create .env files
+    cmds:
+      - cp example.env.seed {{.SEED_ENV}}
+      - cp example.env.server {{.SERVER_ENV}}
+
+  lint:
+    desc: Run linters
+    cmds:
+      - go tool golangci-lint run --timeout=5m
+
+  test:
+    desc: Run tests
+    cmds:
+      - go test -v -race -timeout 5m ./...
+
+  wire:
+    desc: Gen wire
+    cmds:
+      - go tool wire ./...
+
+  mock:
+    desc: Gen mocks
+    cmds:
+      - go tool mockery
+
+  gen:
+    desc: Generates all code
+    cmds:
+      - task wire
+      - task mock
